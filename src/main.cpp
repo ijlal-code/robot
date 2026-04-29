@@ -2,114 +2,99 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-// ================= OLED =================
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 
-// ================= EYE CONFIG =================
-int leftEyeX = 35;
-int rightEyeX = 75;
-int eyeY = 20;
-int eyeW = 20;
-int eyeH = 25;
-
-// Target posisi (biar smooth)
-int targetLeftX = leftEyeX;
-int targetRightX = rightEyeX;
-
-// Blink
-bool blink = false;
-unsigned long lastBlink = 0;
-
-// Timing gerakan
-unsigned long lastMove = 0;
+// Frame index
+int frame = 0;
+unsigned long lastFrame = 0;
 
 // ================= SETUP =================
 void setup() {
-  Serial.begin(115200);
   Wire.begin(21, 22);
 
   if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
-    Serial.println("OLED gagal");
     while (true);
   }
 
   display.clearDisplay();
   display.setTextColor(WHITE);
-
-  randomSeed(analogRead(0)); // biar random beda tiap nyala
 }
 
-// ================= UPDATE MATA =================
-void updateEyes() {
-  unsigned long now = millis();
+// ================= FRAME 1 =================
+void drawFrame1() {
+  // Kepala
+  display.drawCircle(64, 20, 6, WHITE);
 
-  // ===== BLINK =====
-  if (now - lastBlink > random(2000, 4000)) {
-    blink = true;
-    lastBlink = now;
-  }
+  // Badan
+  display.drawLine(64, 26, 64, 45, WHITE);
 
-  if (blink && now - lastBlink > 150) {
-    blink = false;
-  }
+  // Tangan naik
+  display.drawLine(64, 30, 80, 20, WHITE);
+  display.drawLine(64, 30, 48, 20, WHITE);
 
-  // ===== GERAK RANDOM =====
-  if (now - lastMove > random(1500, 3000)) {
-    int mode = random(0, 4);
-
-    if (mode == 0) { // tengah
-      targetLeftX = 35;
-      targetRightX = 75;
-    }
-    else if (mode == 1) { // kiri
-      targetLeftX = 20;
-      targetRightX = 60;
-    }
-    else if (mode == 2) { // kanan
-      targetLeftX = 50;
-      targetRightX = 90;
-    }
-    else { // random bebas
-      targetLeftX = random(20, 50);
-      targetRightX = targetLeftX + 40;
-    }
-
-    lastMove = now;
-  }
-
-  // ===== SMOOTH MOVEMENT =====
-  leftEyeX += (targetLeftX - leftEyeX) / 5;
-  rightEyeX += (targetRightX - rightEyeX) / 5;
+  // Kaki
+  display.drawLine(64, 45, 75, 55, WHITE);
+  display.drawLine(64, 45, 53, 55, WHITE);
 }
 
-// ================= DRAW =================
-void drawEyes() {
-  display.clearDisplay();
+// ================= FRAME 2 =================
+void drawFrame2() {
+  display.drawCircle(64, 20, 6, WHITE);
+  display.drawLine(64, 26, 64, 45, WHITE);
 
-  if (!blink) {
-    // Mata terbuka
-    display.fillRoundRect(leftEyeX, eyeY, eyeW, eyeH, 6, WHITE);
-    display.fillRoundRect(rightEyeX, eyeY, eyeW, eyeH, 6, WHITE);
+  // tangan turun
+  display.drawLine(64, 30, 80, 40, WHITE);
+  display.drawLine(64, 30, 48, 40, WHITE);
 
-    // Pupil (biar lebih hidup)
-    display.fillCircle(leftEyeX + eyeW/2, eyeY + eyeH/2, 4, BLACK);
-    display.fillCircle(rightEyeX + eyeW/2, eyeY + eyeH/2, 4, BLACK);
+  // kaki silang
+  display.drawLine(64, 45, 70, 55, WHITE);
+  display.drawLine(64, 45, 58, 55, WHITE);
+}
 
-  } else {
-    // Mata kedip
-    display.fillRect(leftEyeX, eyeY + eyeH/2, eyeW, 3, WHITE);
-    display.fillRect(rightEyeX, eyeY + eyeH/2, eyeW, 3, WHITE);
-  }
+// ================= FRAME 3 =================
+void drawFrame3() {
+  display.drawCircle(64, 20, 6, WHITE);
+  display.drawLine(64, 26, 64, 45, WHITE);
 
-  display.display();
+  // tangan satu naik satu turun
+  display.drawLine(64, 30, 80, 20, WHITE);
+  display.drawLine(64, 30, 48, 40, WHITE);
+
+  // kaki beda arah
+  display.drawLine(64, 45, 75, 55, WHITE);
+  display.drawLine(64, 45, 58, 55, WHITE);
+}
+
+// ================= FRAME 4 =================
+void drawFrame4() {
+  display.drawCircle(64, 20, 6, WHITE);
+  display.drawLine(64, 26, 64, 45, WHITE);
+
+  display.drawLine(64, 30, 80, 40, WHITE);
+  display.drawLine(64, 30, 48, 20, WHITE);
+
+  display.drawLine(64, 45, 70, 55, WHITE);
+  display.drawLine(64, 45, 53, 55, WHITE);
 }
 
 // ================= LOOP =================
 void loop() {
-  updateEyes();
-  drawEyes();
+  if (millis() - lastFrame > 200) { // speed animasi
+    frame++;
+    if (frame > 3) frame = 0;
+    lastFrame = millis();
+  }
 
-  delay(30); // smooth animation
+  display.clearDisplay();
+
+  switch (frame) {
+    case 0: drawFrame1(); break;
+    case 1: drawFrame2(); break;
+    case 2: drawFrame3(); break;
+    case 3: drawFrame4(); break;
+  }
+
+  display.display();
 }
