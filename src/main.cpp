@@ -1,74 +1,81 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
-#include "VideoFrame.h" 
+#include <Adafruit_SSD1306.h>
+#include "all_frames.h"
 
+//Display Configs
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 #define OLED_RESET    -1
+#define SCREEN_ADDRESS 0x3C
 
-// ========================================================
-// ⚙️ PILIH TIPE OLED DI SINI (Aktifkan salah satu saja!)
-// ========================================================
-#define PAKAI_SSD1306
-//#define PAKAI_SH1106
-// ========================================================
+// Animation Sleep
+#define SLEEP_START_FRAME 90
+#define SLEEP_END_FRAME 132
 
-// Konfigurasi otomatis berdasarkan pilihan di atas
-#ifdef PAKAI_SSD1306
-  #include <Adafruit_SSD1306.h>
-  Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-  #define WARNA_LAYAR WHITE  // SSD1306 pakai "WHITE"
+// Random time sleep
+#define SLEEP_TIMEOUT_MIN 10000  // 10s
+#define SLEEP_TIMEOUT_MAX 60000  // 60s
 
-#elif defined(PAKAI_SH1106)
-  #include <Adafruit_SH110X.h>
-  Adafruit_SH1106G display = Adafruit_SH1106G(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-  #define WARNA_LAYAR SH110X_WHITE // SH110X pakai "SH110X_WHITE"
-#endif
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
-unsigned long previousMillis = 0;
-int currentFrame = 0;
+//Status
+bool isSleep = false;
+unsigned long sleepStartTime = 0;
+unsigned long sleepDuration = 0;
+
+// Animation Configs
+#define FRAME_DELAY 42  // 24FPS
 
 void setup() {
   Serial.begin(115200);
-
-  // Inisialisasi otomatis menyesuaikan chip
-  #ifdef PAKAI_SSD1306
-    if(!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) { 
-      Serial.println(F("OLED SSD1306 gagal terhubung."));
-      for(;;); 
-    }
-  #elif defined(PAKAI_SH1106)
-    if(!display.begin(0x3C, true)) { // SH1106 format begin-nya beda
-      Serial.println(F("OLED SH1106 gagal terhubung."));
-      for(;;); 
-    }
-  #endif
-
-  // I2C ngebut 800 kHz biar FPS video aman
-  Wire.setClock(800000); 
+  //       (SCL,SDA) of Display
+  if(!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    for(;;);
+  }
 
   display.clearDisplay();
   display.display();
+
+  sleepDuration = randomSleepTimeout();
 }
 
 void loop() {
-  unsigned long currentMillis = millis();
+  static unsigned long lastFrameTime = 0;
+  static int currentFrame = 0;
+  unsigned long currentTime = millis();
 
-  if (currentMillis - previousMillis >= FRAME_DELAY) {
-    
-    previousMillis = currentMillis;
-
-    display.clearDisplay();
-    
-    // Variabel WARNA_LAYAR otomatis berubah ngikutin chip yang dipilih
-    display.drawBitmap(0, 0, video_frames[currentFrame], SCREEN_WIDTH, SCREEN_HEIGHT, WARNA_LAYAR);
-    display.display();
-
-    currentFrame++;
-
-    if (currentFrame >= TOTAL_FRAMES) {
-      currentFrame = 0;
-    }
+  if (isSleep && (currentTime - sleepStartTime >= sleepDuration)) {
+    isSleep = false;
+    sleepDuration = randomSleepTimeout();
   }
+
+  // Start sleeping from first sleep frame
+  if (!isSleep && ( currentFrame - SLEEP_START_FRAME == 0 )) {
+    sleepStartTime = currentTime;
+    isSleep = true;
+  }
+
+    // Draw frame
+    if (currentTime - lastFrameTime >= FRAME_DELAY) {
+      lastFrameTime = currentTime;
+      display.clearDisplay();
+      if (isSleep) {
+        currentFrame++;
+        if (currentFrame > SLEEP_END_FRAME) {
+         currentFrame = SLEEP_START_FRAME;
+        }
+      } else {
+        currentFrame = (currentFrame + 1) % TOTAL_FRAMES;
+      }
+    display.drawBitmap(0, 0, frames[currentFrame], FRAME_WIDTH, FRAME_HEIGHT, SSD1306_WHITE);
+  }
+  display.display();
 }
-        
+
+// Function to generate random sleep time from 10 -> 60 seconds
+unsigned long randomSleepTimeout() {
+  return random(SLEEP_TIMEOUT_MIN, SLEEP_TIMEOUT_MAX + 1);
+}
+
