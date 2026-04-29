@@ -1,97 +1,209 @@
-#include <Arduino.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include "all_frames.h"
+#include <RTClib.h>
+#include <GyverINA.h>
+#include <WiFi.h>
+#include <WebServer.h>
 
-// ==========================================
-// DEKLARASI FUNGSI (PROTOTYPE)
-// Memaksa compiler mengenali fungsi ini sejak awal
-// ==========================================
-unsigned long randomSleepTimeout();
+// ==================== PIN ====================
+#define OLED_SDA 21
+#define OLED_SCL 22
+#define TTP223_PIN 10
+#define BUZZER_PIN 3
 
-// Display Configs
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
-#define OLED_RESET    -1
-#define SCREEN_ADDRESS 0x3C
+// ==================== WIFI ====================
+const char* ssid = "Smart_dash";
+const char* password = "12345678";
 
-// Animation Sleep
-#define SLEEP_START_FRAME 90
-#define SLEEP_END_FRAME 132
+// ==================== MODULE ====================
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+RTC_DS1307 rtc;
+INA226 ina;
+WebServer server(80);
 
-// Random time sleep
-#define SLEEP_TIMEOUT_MIN 10000  // 10s
-#define SLEEP_TIMEOUT_MAX 60000  // 60s
+// ==================== GLOBAL ====================
+int currentMode = 0;
+const int TOTAL_MODES = 5;
 
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
+// Voltage
+float currentVoltage = 0;
+float maxVoltage = 0;
+float minVoltage = 100;
 
-// Status
-bool isSleep = false;
-unsigned long sleepStartTime = 0;
-unsigned long sleepDuration = 0;
+// Settings
+int blinkSpeed = 2000;
+int moveSpeed = 2;
+int buzzerVolume = 50;
 
-int currentFrame = 0;
-unsigned long lastFrameTime = 0;
+// Timing
+unsigned long lastDisplayUpdate = 0;
+unsigned long lastSensorUpdate = 0;
 
-// Animation Configs
-#define FRAME_DELAY 42  // 24FPS
-
-// ==========================================
-// BLOK FUNGSI
-// ==========================================
-unsigned long randomSleepTimeout() {
-  return random(SLEEP_TIMEOUT_MIN, SLEEP_TIMEOUT_MAX + 1);
+// ==================== HELPER ====================
+void centerText(String text, int y, int size = 1) {
+  display.setTextSize(size);
+  int16_t x1, y1;
+  uint16_t w, h;
+  display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+  display.setCursor((128 - w) / 2, y);
+  display.print(text);
 }
 
+// ==================== BUZZER ====================
+void beep(int times) {
+  for (int i = 0; i < times; i++) {
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(50);
+    digitalWrite(BUZZER_PIN, LOW);
+    delay(100);
+  }
+}
+
+// ==================== EYES ====================
+int leftEyeX = 40, rightEyeX = 80;
+int eyeY = 18;
+int eyeWidth = 25, eyeHeight = 30;
+
+void displayEyes() {
+  display.fillRoundRect(leftEyeX, eyeY, eyeWidth, eyeHeight, 5, SSD1306_WHITE);
+  display.fillRoundRect(rightEyeX, eyeY, eyeWidth, eyeHeight, 5, SSD1306_WHITE);
+}
+
+// ==================== DISPLAY ====================
+void displayVoltage() {
+  centerText("VOLTAGE", 5);
+
+  display.setTextSize(4);
+  String v = String(currentVoltage, 1);
+
+  int16_t x1, y1;
+  uint16_t w, h;
+  display.getTextBounds(v, 0, 0, &x1, &y1, &w, &h);
+
+  display.setCursor((128 - w) / 2, 20);
+  display.print(v);
+
+  centerText("VOLTS", 52);
+}
+
+void displayVoltageStats() {
+  centerText("VOLT STATS", 5);
+
+  if (currentVoltage > maxVoltage) maxVoltage = currentVoltage;
+  if (currentVoltage < minVoltage && currentVoltage > 0) minVoltage = currentVoltage;
+
+  centerText("NOW: " + String(currentVoltage,1), 18);
+  centerText("MAX: " + String(maxVoltage,1), 30);
+  centerText("MIN: " + String(minVoltage,1), 42);
+}
+
+void displayClock() {
+  DateTime now = rtc.now();
+
+  centerText("CLOCK", 5);
+
+  display.setTextSize(3);
+  String timeText =
+    (now.hour()<10?"0":"") + String(now.hour()) + ":" +
+    (now.minute()<10?"0":"") + String(now.minute());
+
+  int16_t x1,y1;
+  uint16_t w,h;
+  display.getTextBounds(timeText,0,0,&x1,&y1,&w,&h);
+
+  display.setCursor((128-w)/2,22);
+  display.print(timeText);
+
+  centerText(String(now.day()) + "/" + String(now.month()) + "/" + String(now.year()), 52);
+}
+
+void displayAll() {
+  centerText("SYSTEM INFO", 5);
+
+  centerText("Volt: " + String(currentVoltage,1) + "V", 20);
+
+  DateTime now = rtc.now();
+  centerText("Time: " + String(now.hour()) + ":" + String(now.minute()), 35);
+}
+
+// ==================== UPDATE DISPLAY ====================
+void updateDisplay() {
+  display.clearDisplay();
+
+  switch(currentMode) {
+    case 0: displayEyes(); break;
+    case 1: displayVoltage(); break;
+    case 2: displayVoltageStats(); break;
+    case 3: displayClock(); break;
+    case 4: displayAll(); break;
+  }
+
+  display.display();
+}
+
+// ==================== SENSOR ====================
+void updateSensor() {
+  currentVoltage = ina.getVoltage();
+}
+
+// ==================== BUTTON ====================
+void handleButton() {
+  static bool last = HIGH;
+  bool now = digitalRead(TTP223_PIN);
+
+  if (last == LOW && now == HIGH) {
+    currentMode = (currentMode + 1) % TOTAL_MODES;
+    beep(1);
+  }
+  last = now;
+}
+
+// ==================== WEB ====================
+void handleData() {
+  String data = "";
+  data += "Voltage:" + String(currentVoltage,1);
+  server.send(200, "text/plain", data);
+}
+
+// ==================== SETUP ====================
 void setup() {
   Serial.begin(115200);
 
-  // (SCL, SDA) of Display
-  if(!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-    Serial.println(F("SSD1306 allocation failed"));
-    for(;;);
-  }
+  Wire.begin(OLED_SDA, OLED_SCL);
 
+  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
   display.clearDisplay();
-  display.display();
 
-  // Opsional: inisialisasi pin analog kosong agar random lebih acak
-  randomSeed(analogRead(0)); 
-  
-  sleepDuration = randomSleepTimeout();
+  rtc.begin();
+  ina.begin(0.1);
+
+  pinMode(TTP223_PIN, INPUT_PULLUP);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  WiFi.softAP(ssid, password);
+
+  server.on("/data", handleData);
+  server.begin();
+
+  beep(2);
 }
 
+// ==================== LOOP ====================
 void loop() {
-  unsigned long currentTime = millis();
+  server.handleClient();
 
-  // Cek apakah mode tidur sudah berakhir
-  if (isSleep && (currentTime - sleepStartTime >= sleepDuration)) {
-    isSleep = false;
-    sleepDuration = randomSleepTimeout();
+  handleButton();
+
+  if (millis() - lastSensorUpdate > 1000) {
+    updateSensor();
+    lastSensorUpdate = millis();
   }
 
-  // Mulai masuk ke mode tidur ketika mencapai frame target
-  if (!isSleep && (currentFrame == SLEEP_START_FRAME)) {
-    sleepStartTime = currentTime;
-    isSleep = true;
+  if (millis() - lastDisplayUpdate > 200) {
+    updateDisplay();
+    lastDisplayUpdate = millis();
   }
 
-  // Gambar frame layar sesuai dengan target Delay/FPS
-  if (currentTime - lastFrameTime >= FRAME_DELAY) {
-    lastFrameTime = currentTime;
-    display.clearDisplay();
-    
-    if (isSleep) {
-      currentFrame++;
-      if (currentFrame > SLEEP_END_FRAME) {
-        currentFrame = SLEEP_START_FRAME;
-      }
-    } else {
-      currentFrame = (currentFrame + 1) % TOTAL_FRAMES;
-    }
-    
-    display.drawBitmap(0, 0, frames[currentFrame], FRAME_WIDTH, FRAME_HEIGHT, SSD1306_WHITE);
-    display.display(); 
-  }
+  delay(10);
 }
