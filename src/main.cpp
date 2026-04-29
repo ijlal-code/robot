@@ -1,209 +1,156 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <RTClib.h>
-#include <GyverINA.h>
-#include <WiFi.h>
-#include <WebServer.h>
 
-// ==================== PIN ====================
-#define OLED_SDA 21
-#define OLED_SCL 22
-#define TTP223_PIN 10
-#define BUZZER_PIN 3
+// ================= OLED =================
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 
-// ==================== WIFI ====================
-const char* ssid = "Smart_dash";
-const char* password = "12345678";
+// ================= MODE =================
+int mode = 0;
+unsigned long lastModeChange = 0;
 
-// ==================== MODULE ====================
-Adafruit_SSD1306 display(128, 64, &Wire, -1);
-RTC_DS1307 rtc;
-INA226 ina;
-WebServer server(80);
+// ================= EYES =================
+int leftEyeX = 35;
+int rightEyeX = 75;
+int targetLeftX = 35;
+int targetRightX = 75;
+bool blink = false;
+unsigned long lastBlink = 0;
+unsigned long lastMove = 0;
 
-// ==================== GLOBAL ====================
-int currentMode = 0;
-const int TOTAL_MODES = 5;
+// ================= SETUP =================
+void setup() {
+  Wire.begin(21, 22);
 
-// Voltage
-float currentVoltage = 0;
-float maxVoltage = 0;
-float minVoltage = 100;
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    while (true);
+  }
 
-// Settings
-int blinkSpeed = 2000;
-int moveSpeed = 2;
-int buzzerVolume = 50;
+  display.clearDisplay();
+  display.setTextColor(WHITE);
 
-// Timing
-unsigned long lastDisplayUpdate = 0;
-unsigned long lastSensorUpdate = 0;
-
-// ==================== HELPER ====================
-void centerText(String text, int y, int size = 1) {
-  display.setTextSize(size);
-  int16_t x1, y1;
-  uint16_t w, h;
-  display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
-  display.setCursor((128 - w) / 2, y);
-  display.print(text);
+  randomSeed(analogRead(0));
 }
 
-// ==================== BUZZER ====================
-void beep(int times) {
-  for (int i = 0; i < times; i++) {
-    digitalWrite(BUZZER_PIN, HIGH);
-    delay(50);
-    digitalWrite(BUZZER_PIN, LOW);
-    delay(100);
+// ================= EYES =================
+void updateEyes() {
+  unsigned long now = millis();
+
+  if (now - lastBlink > random(2000, 4000)) {
+    blink = true;
+    lastBlink = now;
+  }
+  if (blink && now - lastBlink > 150) {
+    blink = false;
+  }
+
+  if (now - lastMove > 2000) {
+    targetLeftX = random(20, 50);
+    targetRightX = targetLeftX + 40;
+    lastMove = now;
+  }
+
+  leftEyeX += (targetLeftX - leftEyeX) / 5;
+  rightEyeX += (targetRightX - rightEyeX) / 5;
+}
+
+void drawEyes() {
+  if (!blink) {
+    display.fillRoundRect(leftEyeX, 20, 20, 25, 6, WHITE);
+    display.fillRoundRect(rightEyeX, 20, 20, 25, 6, WHITE);
+  } else {
+    display.fillRect(leftEyeX, 30, 20, 3, WHITE);
+    display.fillRect(rightEyeX, 30, 20, 3, WHITE);
   }
 }
 
-// ==================== EYES ====================
-int leftEyeX = 40, rightEyeX = 80;
-int eyeY = 18;
-int eyeWidth = 25, eyeHeight = 30;
+// ================= STICKMAN =================
+void drawStickman() {
+  int t = millis() / 200;
 
-void displayEyes() {
-  display.fillRoundRect(leftEyeX, eyeY, eyeWidth, eyeHeight, 5, SSD1306_WHITE);
-  display.fillRoundRect(rightEyeX, eyeY, eyeWidth, eyeHeight, 5, SSD1306_WHITE);
+  int armOffset = (t % 2 == 0) ? -10 : 10;
+  int legOffset = (t % 2 == 0) ? -5 : 5;
+
+  // kepala
+  display.drawCircle(64, 20, 6, WHITE);
+
+  // badan
+  display.drawLine(64, 26, 64, 45, WHITE);
+
+  // tangan
+  display.drawLine(64, 30, 64 + armOffset, 35, WHITE);
+  display.drawLine(64, 30, 64 - armOffset, 35, WHITE);
+
+  // kaki
+  display.drawLine(64, 45, 64 + legOffset, 55, WHITE);
+  display.drawLine(64, 45, 64 - legOffset, 55, WHITE);
 }
 
-// ==================== DISPLAY ====================
-void displayVoltage() {
-  centerText("VOLTAGE", 5);
+// ================= ROBOT =================
+void drawRobot() {
+  int y = 30 + sin(millis() / 200.0) * 5;
 
-  display.setTextSize(4);
-  String v = String(currentVoltage, 1);
+  // kepala
+  display.drawRect(54, y - 15, 20, 15, WHITE);
 
-  int16_t x1, y1;
-  uint16_t w, h;
-  display.getTextBounds(v, 0, 0, &x1, &y1, &w, &h);
+  // mata
+  display.fillRect(58, y - 10, 3, 3, WHITE);
+  display.fillRect(67, y - 10, 3, 3, WHITE);
 
-  display.setCursor((128 - w) / 2, 20);
-  display.print(v);
+  // badan
+  display.drawRect(54, y, 20, 15, WHITE);
 
-  centerText("VOLTS", 52);
+  // tangan
+  display.drawLine(54, y + 5, 45, y + 10, WHITE);
+  display.drawLine(74, y + 5, 83, y + 10, WHITE);
 }
 
-void displayVoltageStats() {
-  centerText("VOLT STATS", 5);
+// ================= CHARACTER =================
+void drawCharacter() {
+  int offset = sin(millis() / 300.0) * 10;
 
-  if (currentVoltage > maxVoltage) maxVoltage = currentVoltage;
-  if (currentVoltage < minVoltage && currentVoltage > 0) minVoltage = currentVoltage;
+  // kepala
+  display.fillCircle(64 + offset, 25, 8, WHITE);
 
-  centerText("NOW: " + String(currentVoltage,1), 18);
-  centerText("MAX: " + String(maxVoltage,1), 30);
-  centerText("MIN: " + String(minVoltage,1), 42);
+  // badan
+  display.drawLine(64 + offset, 33, 64 + offset, 50, WHITE);
+
+  // tangan goyang
+  display.drawLine(64 + offset, 35, 64 + offset + 10, 45, WHITE);
+  display.drawLine(64 + offset, 35, 64 + offset - 10, 45, WHITE);
 }
 
-void displayClock() {
-  DateTime now = rtc.now();
-
-  centerText("CLOCK", 5);
-
-  display.setTextSize(3);
-  String timeText =
-    (now.hour()<10?"0":"") + String(now.hour()) + ":" +
-    (now.minute()<10?"0":"") + String(now.minute());
-
-  int16_t x1,y1;
-  uint16_t w,h;
-  display.getTextBounds(timeText,0,0,&x1,&y1,&w,&h);
-
-  display.setCursor((128-w)/2,22);
-  display.print(timeText);
-
-  centerText(String(now.day()) + "/" + String(now.month()) + "/" + String(now.year()), 52);
-}
-
-void displayAll() {
-  centerText("SYSTEM INFO", 5);
-
-  centerText("Volt: " + String(currentVoltage,1) + "V", 20);
-
-  DateTime now = rtc.now();
-  centerText("Time: " + String(now.hour()) + ":" + String(now.minute()), 35);
-}
-
-// ==================== UPDATE DISPLAY ====================
+// ================= DISPLAY =================
 void updateDisplay() {
   display.clearDisplay();
 
-  switch(currentMode) {
-    case 0: displayEyes(); break;
-    case 1: displayVoltage(); break;
-    case 2: displayVoltageStats(); break;
-    case 3: displayClock(); break;
-    case 4: displayAll(); break;
+  if (mode == 0) {
+    updateEyes();
+    drawEyes();
+  }
+  else if (mode == 1) {
+    drawStickman();
+  }
+  else if (mode == 2) {
+    drawRobot();
+  }
+  else if (mode == 3) {
+    drawCharacter();
   }
 
   display.display();
 }
 
-// ==================== SENSOR ====================
-void updateSensor() {
-  currentVoltage = ina.getVoltage();
-}
-
-// ==================== BUTTON ====================
-void handleButton() {
-  static bool last = HIGH;
-  bool now = digitalRead(TTP223_PIN);
-
-  if (last == LOW && now == HIGH) {
-    currentMode = (currentMode + 1) % TOTAL_MODES;
-    beep(1);
-  }
-  last = now;
-}
-
-// ==================== WEB ====================
-void handleData() {
-  String data = "";
-  data += "Voltage:" + String(currentVoltage,1);
-  server.send(200, "text/plain", data);
-}
-
-// ==================== SETUP ====================
-void setup() {
-  Serial.begin(115200);
-
-  Wire.begin(OLED_SDA, OLED_SCL);
-
-  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
-  display.clearDisplay();
-
-  rtc.begin();
-  ina.begin(0.1);
-
-  pinMode(TTP223_PIN, INPUT_PULLUP);
-  pinMode(BUZZER_PIN, OUTPUT);
-
-  WiFi.softAP(ssid, password);
-
-  server.on("/data", handleData);
-  server.begin();
-
-  beep(2);
-}
-
-// ==================== LOOP ====================
+// ================= LOOP =================
 void loop() {
-  server.handleClient();
-
-  handleButton();
-
-  if (millis() - lastSensorUpdate > 1000) {
-    updateSensor();
-    lastSensorUpdate = millis();
+  // Ganti mode tiap 5 detik
+  if (millis() - lastModeChange > 5000) {
+    mode = (mode + 1) % 4;
+    lastModeChange = millis();
   }
 
-  if (millis() - lastDisplayUpdate > 200) {
-    updateDisplay();
-    lastDisplayUpdate = millis();
-  }
-
-  delay(10);
+  updateDisplay();
+  delay(30);
 }
