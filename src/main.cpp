@@ -12,21 +12,20 @@
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 // ================= INCLUDE FRAME =================
-// PASTE SEMUA FRAME KAMU DI SINI (file all_frames.h)
-// ATAU langsung include jika sudah terpisah
 #include "all_frames.h"
 
 // ================= VAR =================
 int frame = 0;
 unsigned long lastFrame = 0;
-int frameDelay = 100; // kecepatan animasi (ms)
 
 // ================= SETUP =================
 void setup() {
-  Wire.begin(21, 22); // ESP32 (SDA, SCL)
+  Serial.begin(115200);
+
+  // I2C ESP32
+  Wire.begin(21, 22);
 
   if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-    Serial.begin(115200);
     Serial.println("OLED gagal!");
     while (true);
   }
@@ -38,25 +37,28 @@ void setup() {
 // ================= LOOP =================
 void loop() {
 
-  // Update frame berdasarkan waktu
-  if (millis() - lastFrame > frameDelay) {
+  unsigned long currentMillis = millis();
+
+  // delay per frame dari array kamu
+  if (currentMillis - lastFrame >= peak2_dance_delays[frame]) {
+    lastFrame = currentMillis;
+
     frame++;
-    if (frame >= epd_bitmap_allArray_LEN) {
-      frame = 0; // loop ulang
+    if (frame >= PEAK2_DANCE_FRAME_COUNT) {
+      frame = 0;
     }
-    lastFrame = millis();
   }
 
   display.clearDisplay();
 
-  // Karena bitmap kamu FULL 128x64 → langsung tampil
+  // ================= DRAW FRAME =================
   display.drawBitmap(
-    0, 
     0,
-    epd_bitmap_allArray[frame],
-    128,
-    64,
-    WHITE
+    0,
+    peak2_dance[frame],   // <-- ini yang benar (2D array)
+    PEAK2_DANCE_WIDTH,
+    PEAK2_DANCE_HEIGHT,
+    SSD1306_WHITE
   );
 
   display.display();
