@@ -1,18 +1,7 @@
 #include <Arduino.h>
 #include <Wire.h>
-#include <WiFi.h>
-#include <WiFiManager.h>
-#include <Firebase_ESP_Client.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-
-// ================= FIREBASE =================
-#define API_KEY "AIzaSyDHd2NmDoLwNMm266zcPMIHeWT05Au7K_E"
-#define DATABASE_URL "https://sentinel-oled-default-rtdb.asia-southeast1.firebasedatabase.app"
-
-FirebaseData fbdo;
-FirebaseAuth auth;
-FirebaseConfig config;
 
 // ================= OLED =================
 #define SCREEN_WIDTH 128
@@ -22,56 +11,122 @@ FirebaseConfig config;
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
-// ================= INCLUDE FILE FRAME =================
-#include "Desain_tanpa_judul.h"
+// ================= INCLUDE ANIMASI =================
 #include "peak2_dance.h"
+#include "monster_pacman.h"
+#include "anjing_lompat.h"
+#include "kerangka_terbakar.h"
+#include "venom.h"
+#include "meja_bundar.h"
+#include "boneka_jempol.h"
+#include "hiu_sepatu.h"
+#include "pacman.h"
+#include "kucing_pelangi.h"
+#include "kucing_jalan.h"
+#include "boneka_payung.h"
+#include "kucing_ekorgoyang.h"
+#include "tengkorak.h"
+#include "buka_mata.h"
+#include "api.h"
+#include "giphy.h"
+#include "all_frames.h"
 
-// ================= DAFTAR ANIMASI =================
-const AnimatedGIF* animations[] = {
-    &Desain_tanpa_judul_gif,
-    &peak2_dance_gif   // ← SESUAI FILE KAMU
+// ================= STRUCT POINTER =================
+typedef struct {
+    uint16_t frame_count;
+    uint16_t width;
+    uint16_t height;
+    const uint16_t* delays;
+    const unsigned char** frames;
+} AnimatedGIF_Pointer;
+
+// ================= DELAY DEFAULT =================
+uint16_t all_frames_delay[TOTAL_FRAMES];
+
+void initAllFramesDelay() {
+    for (int i = 0; i < TOTAL_FRAMES; i++) {
+        all_frames_delay[i] = 50; // delay default
+    }
+}
+
+// ================= OBJECT ALL FRAMES =================
+const AnimatedGIF_Pointer all_frames_gif = {
+    TOTAL_FRAMES,
+    FRAME_WIDTH,
+    FRAME_HEIGHT,
+    all_frames_delay,
+    frames
 };
 
-const char* animationNames[] = {
-    "kicau",
-    "robot"
+// ================= ENUM =================
+enum AnimType {
+    NORMAL,
+    POINTER
+};
+
+// ================= WRAPPER =================
+typedef struct {
+    AnimType type;
+    const void* anim;   // 🔥 FIX ERROR DI SINI
+} AnimWrapper;
+
+// ================= DAFTAR ANIMASI =================
+AnimWrapper animations[] = {
+
+    {NORMAL, &peak2_dance_gif},
+    {NORMAL, &monster_pacman_gif},
+    {NORMAL, &anjing_lompat_gif},
+    {NORMAL, &kerangka_terbakar_gif},
+    {NORMAL, &venom_gif},
+    {NORMAL, &meja_bundar_gif},
+    {NORMAL, &boneka_jempol_gif},
+    {NORMAL, &hiu_sepatu_gif},
+    {NORMAL, &pacman_gif},
+    {NORMAL, &kucing_pelangi_gif},
+    {NORMAL, &kucing_jalan_gif},
+    {NORMAL, &boneka_payung_gif},
+    {NORMAL, &kucing_ekorgoyang_gif},
+    {NORMAL, &tengkorak_gif},
+    {NORMAL, &buka_mata_gif},
+    {NORMAL, &api_gif},
+    {NORMAL, &giphy_gif},
+
+    // 🔥 animasi dari all_frames.h
+    {POINTER, &all_frames_gif}
 };
 
 const int TOTAL_ANIM = sizeof(animations) / sizeof(animations[0]);
 
 // ================= VAR =================
 int currentAnimIndex = 0;
-const AnimatedGIF* currentAnim = animations[0];
-
 int frame = 0;
 unsigned long lastFrame = 0;
 
-String mode = "auto";
-String selectedAnim = "kicau";
+int repeatCount = 0;
+int maxRepeat = 1;
 
 // ================= SET ANIMASI =================
-void setAnimationByIndex(int index) {
+void setAnimation(int index) {
     currentAnimIndex = index;
-    currentAnim = animations[index];
     frame = 0;
-}
+    repeatCount = 0;
 
-void setAnimationByName(String name) {
-    for (int i = 0; i < TOTAL_ANIM; i++) {
-        if (name == animationNames[i]) {
-            setAnimationByIndex(i);
-            break;
-        }
+    if (animations[index].type == NORMAL) {
+        const AnimatedGIF* a = (const AnimatedGIF*)animations[index].anim;
+        maxRepeat = (a->frame_count < 20) ? 10 : 1;
+    } else {
+        const AnimatedGIF_Pointer* a = (const AnimatedGIF_Pointer*)animations[index].anim;
+        maxRepeat = (a->frame_count < 20) ? 10 : 1;
     }
 }
 
-// ================= NEXT ANIMASI =================
+// ================= NEXT =================
 void nextAnimation() {
     currentAnimIndex++;
     if (currentAnimIndex >= TOTAL_ANIM) {
         currentAnimIndex = 0;
     }
-    setAnimationByIndex(currentAnimIndex);
+    setAnimation(currentAnimIndex);
 }
 
 // ================= SETUP =================
@@ -87,72 +142,58 @@ void setup() {
     display.clearDisplay();
     display.display();
 
-    // WiFi auto
-    WiFiManager wm;
-    wm.autoConnect("OLED_Setup");
+    initAllFramesDelay(); // 🔥 penting
 
-    // Firebase
-    config.api_key = API_KEY;
-    config.database_url = DATABASE_URL;
-
-    Firebase.begin(&config, &auth);
-    Firebase.reconnectWiFi(true);
-
-    // default animasi
-    setAnimationByIndex(0);
+    setAnimation(0);
 }
 
 // ================= LOOP =================
 void loop() {
 
-    // ===== AMBIL DATA FIREBASE =====
-    if (Firebase.RTDB.getString(&fbdo, "oled_control/mode")) {
-        mode = fbdo.stringData();
-    }
-
-    if (Firebase.RTDB.getString(&fbdo, "oled_control/animation")) {
-        selectedAnim = fbdo.stringData();
-    }
-
-    // ===== VALIDASI MODE =====
-    if (mode != "auto" && mode != "manual") {
-        mode = "auto";
-    }
-
-    // ===== MODE MANUAL =====
-    if (mode == "manual") {
-        setAnimationByName(selectedAnim);
-    }
-
     unsigned long currentMillis = millis();
 
-    // ===== LOOP FRAME =====
-    if (currentMillis - lastFrame >= currentAnim->delays[frame]) {
-        lastFrame = currentMillis;
+    if (animations[currentAnimIndex].type == NORMAL) {
 
-        frame++;
+        const AnimatedGIF* a = (const AnimatedGIF*)animations[currentAnimIndex].anim;
 
-        if (frame >= currentAnim->frame_count) {
-            frame = 0;
+        if (currentMillis - lastFrame >= a->delays[frame]) {
+            lastFrame = currentMillis;
+            frame++;
 
-            // AUTO → pindah animasi
-            if (mode == "auto") {
-                nextAnimation();
+            if (frame >= a->frame_count) {
+                frame = 0;
+                repeatCount++;
+
+                if (repeatCount >= maxRepeat) {
+                    nextAnimation();
+                }
             }
         }
+
+        display.clearDisplay();
+        display.drawBitmap(0, 0, a->frames[frame], a->width, a->height, SSD1306_WHITE);
+
+    } else {
+
+        const AnimatedGIF_Pointer* a = (const AnimatedGIF_Pointer*)animations[currentAnimIndex].anim;
+
+        if (currentMillis - lastFrame >= 50) {
+            lastFrame = currentMillis;
+            frame++;
+
+            if (frame >= a->frame_count) {
+                frame = 0;
+                repeatCount++;
+
+                if (repeatCount >= maxRepeat) {
+                    nextAnimation();
+                }
+            }
+        }
+
+        display.clearDisplay();
+        display.drawBitmap(0, 0, a->frames[frame], a->width, a->height, SSD1306_WHITE);
     }
-
-    // ===== DISPLAY =================
-    display.clearDisplay();
-
-    display.drawBitmap(
-        0,
-        0,
-        currentAnim->frames[frame],   // ← PENTING: pakai indexing, bukan pointer offset
-        currentAnim->width,
-        currentAnim->height,
-        SSD1306_WHITE
-    );
 
     display.display();
 }
