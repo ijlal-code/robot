@@ -1,5 +1,5 @@
-#ifndef FRAME_KICAU_H
-        #define FRAME_KICAU_H
+#ifndef DESAIN_TANPA_JUDUL_H
+        #define DESAIN_TANPA_JUDUL_H
 
         #include <stdint.h>
         #include <pgmspace.h>
@@ -8,7 +8,7 @@
         #ifndef ANIMATED_GIF_DEFINED
         #define ANIMATED_GIF_DEFINED
         typedef struct {
-            const uint8_t frame_count;      // Số lượng khung hình
+            const uint16_t frame_count;       // Số lượng khung hình
             const uint16_t width;           // Chiều rộng GIF
             const uint16_t height;          // Chiều cao GIF
             const uint16_t* delays;         // Con trỏ đến mảng thời gian delay

@@ -22,14 +22,14 @@ FirebaseConfig config;
 
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
-// ================= INCLUDE ANIMASI =================
-#include "frame_kicau.h"
+// ================= INCLUDE FILE FRAME =================
+#include "Desain_tanpa_judul.h"
 #include "peak2_dance.h"
 
 // ================= DAFTAR ANIMASI =================
 const AnimatedGIF* animations[] = {
-    &gif_kicau,
-    &gif_robot
+    &Desain_tanpa_judul_gif,
+    &peak2_dance_gif   // ← SESUAI FILE KAMU
 };
 
 const char* animationNames[] = {
@@ -105,13 +105,18 @@ void setup() {
 // ================= LOOP =================
 void loop() {
 
-    // ===== AMBIL FIREBASE =====
+    // ===== AMBIL DATA FIREBASE =====
     if (Firebase.RTDB.getString(&fbdo, "oled_control/mode")) {
         mode = fbdo.stringData();
     }
 
     if (Firebase.RTDB.getString(&fbdo, "oled_control/animation")) {
         selectedAnim = fbdo.stringData();
+    }
+
+    // ===== VALIDASI MODE =====
+    if (mode != "auto" && mode != "manual") {
+        mode = "auto";
     }
 
     // ===== MODE MANUAL =====
@@ -137,13 +142,13 @@ void loop() {
         }
     }
 
-    // ===== DISPLAY =====
+    // ===== DISPLAY =================
     display.clearDisplay();
 
     display.drawBitmap(
         0,
         0,
-        currentAnim->frames + (frame * 1024),
+        currentAnim->frames[frame],   // ← PENTING: pakai indexing, bukan pointer offset
         currentAnim->width,
         currentAnim->height,
         SSD1306_WHITE
